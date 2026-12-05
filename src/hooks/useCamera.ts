@@ -9,7 +9,7 @@ export function useCamera(onFrame: (frame: Frame) => void) {
   const callbackRef = useRef(onFrame); callbackRef.current = onFrame;
   const epoch = useRef(0), raf = useRef(0), videoCallback = useRef(0), busy = useRef(false);
   const [status, setStatus] = useState<"off" | "starting" | "on">("off"), [error, setError] = useState(""), [hands, setHands] = useState<HandFeature[]>([]);
-  const [metrics, setMetrics] = useState({ fps: 0, ms: 0, delegate: "", model: "", latencyMs: 0, captureFps: 0, droppedFrames: 0 });
+  const [metrics, setMetrics] = useState({ fps: 0, ms: 0, delegate: "", model: "", latencyMs: 0, captureFps: 0, droppedFrames: 0, recoveries: 0 });
   const release = useCallback(() => {
     epoch.current++;
     cancelAnimationFrame(raf.current);
@@ -20,11 +20,11 @@ export function useCamera(onFrame: (frame: Frame) => void) {
     if (videoRef.current) videoRef.current.srcObject = null;
   }, []);
   const stop = useCallback(() => { release(); setHands([]); setStatus("off"); }, [release]);
-  const start = useCallback(async (variant: TrackingVariant = "lite") => {
+  const start = useCallback(async (variant: TrackingVariant = "full") => {
     stop();
     const generation = epoch.current;
     setError(""); setStatus("starting");
-    setMetrics({ fps: 0, ms: 0, delegate: "", model: "", latencyMs: 0, captureFps: 0, droppedFrames: 0 });
+    setMetrics({ fps: 0, ms: 0, delegate: "", model: "", latencyMs: 0, captureFps: 0, droppedFrames: 0, recoveries: 0 });
     try {
       if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) throw new Error("Camera cần localhost hoặc HTTPS.");
       const stream = await navigator.mediaDevices.getUserMedia({ video: {
@@ -41,7 +41,7 @@ export function useCamera(onFrame: (frame: Frame) => void) {
       const worker = new Worker(new URL("../workers/hand.worker.ts", import.meta.url), { type: "module" });
       workerRef.current = worker;
       let running = false, initialized = false, latestMediaTime = -1, latestCaptureTime = 0, submittedMediaTime = -1;
-      let lastFrameTime = -1, dropped = 0, lastMetricsTime = 0, captured = 0;
+      let lastFrameTime = -1, dropped = 0, lastMetricsTime = 0, captured = 0, recoveries = 0;
       const resultTimes: number[] = [];
       const identity = new HandIdentityTracker();
       const captureRate = stream.getVideoTracks()[0]?.getSettings().frameRate ?? 0;
@@ -77,14 +77,16 @@ export function useCamera(onFrame: (frame: Frame) => void) {
             // Handedness confidence is NOT presence confidence. The model already
             // gates presence. Keep a valid rotating hand when its side score dips.
             const measured = raw.map(hand => extractHand(hand, data.width / data.height)).filter((hand): hand is HandFeature => hand !== null);
-            const frame = identity.push({ t: data.t, hands: measured });
+            if (data.recoveryRotation && measured.length) recoveries++;
+            const frame = identity.push({ t: data.t, hands: measured,
+              ...(data.recoveryRotation && measured.length ? { recoveryRotation: data.recoveryRotation } : {}) });
             setHands(frame.hands); callbackRef.current(frame);
             const now = performance.now(); resultTimes.push(data.t);
             while (resultTimes.length > 30) resultTimes.shift();
             if (now - lastMetricsTime >= 250) {
               const elapsed = resultTimes.at(-1)! - resultTimes[0];
               setMetrics(m => ({ ...m, ms: data.inferenceMs, latencyMs: Math.max(0, now - data.t),
-                fps: elapsed > 0 ? (resultTimes.length - 1) * 1000 / elapsed : 0, droppedFrames: dropped }));
+                fps: elapsed > 0 ? (resultTimes.length - 1) * 1000 / elapsed : 0, droppedFrames: dropped, recoveries }));
               lastMetricsTime = now;
             }
             // Sample the freshest decoded frame immediately. There is no queue

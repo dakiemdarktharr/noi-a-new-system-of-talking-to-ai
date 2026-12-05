@@ -37,16 +37,19 @@ const lite = await readFile(litePath).catch(() => {
 const liteHash = createHash("sha256").update(lite).digest("hex");
 if (liteHash !== "09e8b06f019471167f6f821c9d4ad1df632e31580de8eeca1049cd5c7b57f25f") throw new Error("Hand Landmarker Lite model SHA-256 mismatch");
 const manifest = {
-  model: "MediaPipe Hands Lite, Google Oct 2021 weights, Tasks bundle v1",
-  defaultVariant: "lite",
-  taskPath: "/models/hand_landmarker_lite.task",
-  bytes: lite.length,
-  sha256: liteHash,
+  model: "MediaPipe Hand Landmarker Full float16 v1",
+  defaultVariant: "full",
+  taskPath: "/models/hand_landmarker.task",
+  bytes: model.length,
+  sha256: hash,
+  trackingPolicy: "mediapipe-rotation-recovery-v1",
+  liteOption: { taskPath: "/models/hand_landmarker_lite.task", bytes: lite.length, sha256: liteHash },
   sources: [
+    { url, bytes: model.length, sha256: hash },
     { url: "https://storage.googleapis.com/mediapipe-assets/palm_detection_lite.tflite", bytes: 1985440, sha256: "e9a4aaddf90dda56a87235303cf00e4c2d3fb28725f68fd88772997dac905c18" },
     { url: "https://storage.googleapis.com/mediapipe-assets/hand_landmark_lite.tflite", bytes: 2071408, sha256: "d7fde8ac11f8ce03f8663775bfc323f4fc9f2a38062b4f4efa142874ef5b2a48" },
   ],
-  packaging: "Learned Lite weights unchanged. Compatible tensor metadata and associated handedness labels adapted from the official Full task bundle using MediaPipe 0.10.21 metadata schema and flatbuffers 25.12.19.",
+  packaging: "Default Full bundle is the original Google artifact. Optional Lite weights unchanged; Lite tensor metadata and handedness labels adapted using MediaPipe 0.10.21 metadata schema and flatbuffers 25.12.19.",
   fullFallback: { model: "MediaPipe Hand Landmarker full float16 v1", taskPath: "/models/hand_landmarker.task", url, bytes: model.length, sha256: hash },
   sdk: JSON.parse(
     await readFile(

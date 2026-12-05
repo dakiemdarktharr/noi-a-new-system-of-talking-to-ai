@@ -144,8 +144,10 @@ export function useArchiveBackup(
     setRevision((n) => n + 1);
   }
 
-  async function queue(labelId: string, existing = new Set<string>(), limit = Infinity) {
-    for (const sample of samples.filter(s => s.labelId === labelId && s.videoBlob?.size && s.backupStatus !== "saved" && !existing.has(s.id)).slice(0, limit)) {
+  async function queue(labelId: string) {
+    // Listing an ID is not proof that the stored video matches this local clip.
+    // POST retries compare the complete content before confirming a backup.
+    for (const sample of samples.filter(s => s.labelId === labelId && s.videoBlob?.size && s.backupStatus !== "saved")) {
       await mark(sample, "pending");
       retries.current.delete(`${sample.labelId}/${sample.id}`);
     }

@@ -1,10 +1,10 @@
 # Model card — Nối 0.1
 
-Ngày cập nhật 2026-11-06. Trạng thái: thử nghiệm cá nhân, chưa đánh giá ngôn ngữ ký hiệu trên người thật.
+Ngày cập nhật 2026-12-05. Trạng thái: thử nghiệm cá nhân, chưa có đánh giá giữ riêng trên phiên mới/người mới.
 
 ## Hai mô hình khác nhau
 
-**Hand Landmarker:** Google MediaPipe Tasks Vision 1.2.2; bundle Lite mặc định, tùy chọn Full. Hai tay, 21 điểm mỗi tay, tọa độ ảnh và tọa độ 3D riêng từng tay. Model/WASM chạy trong Web Worker, GPU rồi fallback CPU khi khởi tạo GPU lỗi. Tài sản local và SHA256 trong `public/models/manifest.json`.
+**Hand Landmarker:** Google MediaPipe Tasks Vision 1.2.2; bundle Full mặc định, tùy chọn Lite. Khi mất tay, detector IMAGE riêng thử ảnh xoay và đổi kết quả về camera gốc; không tạo landmark cho frame chưa tìm được tay. Hai tay, 21 điểm mỗi tay, tọa độ ảnh và tọa độ 3D riêng từng tay. Model/WASM chạy trong Web Worker, GPU rồi fallback CPU khi khởi tạo GPU lỗi. Tài sản local và SHA256 trong `public/models/manifest.json`.
 
 **Bộ phân loại Nối:** Temporal CNN tự huấn luyện tại máy, 32 bước ×172 đặc trưng. Ba Conv1D kernel 5, pooling, dense, dropout, softmax, kèm template chuyển động. 56.938 tham số với hai nhãn; thêm 33 tham số cho mỗi nhãn tiếp theo. Không có trọng số ký hiệu Nối được phân phối sẵn.
 
@@ -32,3 +32,6 @@ Chấp nhận cần softmax ≥0,68, chênh ứng viên đầu/hai ≥0,18, nằ
 ## Kiểm thử
 
 Xem `QA.md`: kiểm tra hình học tổng hợp; TFJS train/infer thật; model save/load trong IndexedDB; worker trên ảnh bàn tay chính thức, xoay ảnh 90°; camera canvas từ ảnh để kiểm thử MediaRecorder và UI. Dữ liệu kiểm thử và nhãn A không được nạp vào hồ sơ người dùng hoặc bản build. Các số đo này không thay thế test trên ký hiệu và người thật.
+
+
+Xem [lựa chọn model và phép đo cập nhật](MODEL-SELECTION-2026-12-05.md). Cổng khoảng cách hỗ trợ có thể từ chối sớm trước CNN khi không lớp nào có thể qua ngưỡng; ngưỡng chấp nhận không đổi.

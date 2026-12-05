@@ -31,7 +31,7 @@ try {
       attempts.length === 1
         ? { status: 503, json: { error: "Kho tạm gián đoạn." } }
         : attempts.length === 2 ? { status: 200, json: { id: "wrong-acknowledgement" } }
-        : { status: 201, json: { id: params.get("id"), complete: false } },
+        : { status: 201, json: { id: params.get("id"), verified: true, complete: false } },
     );
   });
   const url = "http://127.0.0.1:5173";

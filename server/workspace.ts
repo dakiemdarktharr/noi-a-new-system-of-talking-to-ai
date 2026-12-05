@@ -52,14 +52,19 @@ export async function workspaceRequest(request: Request, name: string, accessTok
     }
     if (!sameIds(heads.map(r => r.id), write.parents)) return json({ error: "Graph trên kho đã thay đổi.", heads }, 409);
     const row: WorkspaceRevision = { ...write, updatedAt: new Date().toISOString() };
-    await uploadFiles({ ...bounded, files: [{ path: pathFor(row.id), content: new Blob([JSON.stringify(row)], { type: "application/json" }) }] });
+    const content = new Blob([JSON.stringify(row)], { type: "application/json" });
+    const historyPath = `workspace/history/${row.id}.json`;
+    await uploadFiles({ ...bounded, files: [{ path: historyPath, content }, { path: pathFor(row.id), content }] });
+    const historical = await downloadFile({ ...bounded, path: historyPath });
+    if (!historical || historical.size !== content.size || await historical.text() !== await content.text())
+      throw new Error("Workspace history not confirmed");
     // Immutable IDs preserve both writes if two devices passed the same base
     // check concurrently. Never acknowledge merely because upload was called.
     const after = await revisions();
     if (!after.some(r => r.id === row.id || r.parents.includes(row.id))) throw new Error("Workspace write not confirmed");
     const current = workspaceHeads(after);
-    // Delete only superseded revisions observed in this read, never a competing
-    // head. Failure to compact leaves harmless history and does not lose a save.
+    // Only compact the active-head index. The verified source record remains
+    // in workspace/history without TTL or automatic retention cleanup.
     const retired = after.filter(r => !current.some(h => h.id === r.id));
     if (retired.length) await deleteFiles({ ...bounded, paths: retired.map(r => pathFor(r.id)) }).catch(() => {});
     return json({ id: row.id, heads: current }, 201);

@@ -1,27 +1,38 @@
 # Kho video riêng tư của Nối
 
-Nối dùng một Storage Bucket riêng tư trên Hugging Face. Tài khoản được kiểm tra khi kết nối là gói Free và chưa bật thanh toán. [Hạn mức Storage](https://huggingface.co/docs/hub/storage-limits) cấp 100 GB lưu trữ riêng tư, dùng chung cho tài khoản. [Storage Buckets](https://huggingface.co/docs/hub/storage-buckets) cho phép lưu các tệp mà không phải tạo lịch sử commit cho từng video.
+Cập nhật 05/12/2026. Production dùng bốn Storage Bucket private trong tài khoản Koisee:
 
-Ngân sách thiết kế là 6.000 nhãn × 30 clip = 180.000 clip. Máy chủ giới hạn mỗi gói ZIP ở 480.000 byte, tương đương tối đa 86,4 GB cho bộ gốc. Phần dung lượng còn lại phụ thuộc vào dữ liệu riêng tư khác trong tài khoản. Mỗi thư mục nhãn chứa tối đa 30 mẫu theo luồng thu thông thường. Việc đọc và ghi chỉ truy cập thư mục của nhãn đang chọn. Nối thu video 650 kb/s theo bitrate mục tiêu và nén điểm tay trong gói ZIP. Nếu gói vượt giới hạn, có thể thu clip 2 giây để sao lưu. Mẫu cục bộ vẫn còn khi kho từ chối upload.
+1. [noi-training-clips](https://huggingface.co/buckets/Koisee/noi-training-clips) — kho cũ và dữ liệu điều phối.
+2. [noi-training-clips-02](https://huggingface.co/buckets/Koisee/noi-training-clips-02).
+3. [noi-training-clips-03](https://huggingface.co/buckets/Koisee/noi-training-clips-03).
+4. [noi-training-clips-04](https://huggingface.co/buckets/Koisee/noi-training-clips-04).
 
-## Dùng kho
+## Dung lượng và lưu giữ
 
-Trong **Thu mẫu**, mở **Kho video**, nhập mã kho và bấm **Kết nối**. Mỗi clip hợp lệ quay xong được ghi vào trình duyệt trước, sau đó tự gửi video, điểm tay, mã mẫu, nhãn và mã phiên lên kho. Cột **Kho** báo **Đã lên kho** khi máy chủ xác nhận. Nếu mạng lỗi, Nối tiếp tục gửi từ hàng chờ khi tải lại trang hoặc có mạng trở lại. Nút **Thử sao lưu lại** dùng cho mẫu cần xử lý lại. Dùng **Sao lưu nhãn** để gửi clip cũ đã thu trước khi có chức năng tự sao lưu.
+[Hugging Face Storage Limits](https://huggingface.co/docs/hub/en/storage-limits) hiện cấp **100 GB private storage cho tài khoản Free**, dùng chung cho model, dataset và bucket. Bốn kho không thành 400 GB. Không bật thanh toán, CDN pre-warming hay tự nâng gói. Hết dung lượng/upload lỗi không kích hoạt xóa video cũ để nhường chỗ.
 
-Bấm **Tải về máy** trên thiết bị khác để nhập các mẫu còn thiếu của nhãn. Danh mục hiển thị các nhãn đã đủ 30 video trên máy hoặc trong kho sau lần kết nối gần nhất. Bảng kho hiện số video của nhãn đang chọn.
+Video không có TTL hoặc tác vụ xóa theo tuổi. Đóng tab, tắt máy, hết phiên, ngắt kết nối và deploy không gọi xóa video cloud. Chỉ thao tác **Xóa video khỏi kho** đi qua API DELETE. Nút xóa mẫu/dataset trên máy chỉ ảnh hưởng trình duyệt. Không thể cam kết thay nhà cung cấp về chính sách miễn phí hay tính sẵn sàng vô thời hạn.
 
-Kết nối kho giữ phiên qua tải lại trang bằng cookie HTTPS có chữ ký, thời hạn 30 ngày. Chọn **Ngắt kết nối** để dừng tự sao lưu trên trình duyệt này. Ai giữ mã kho có thể đọc, ghi và xóa video trong kho. Chỉ chia sẻ mã với người được phép quản lý mẫu. Xóa hoặc đổi nhãn trên máy và cập nhật kho là hai thao tác riêng. Tệp ZIP giữ nhãn và video để kiểm tra hoặc xử lý lại về sau.
+Mẫu còn **Chờ gửi / Chờ mạng / Chờ kết nối / Cần thử lại** chưa có xác nhận cloud. App ghi IndexedDB bằng transaction durability strict, yêu cầu persistent storage và giữ hàng chờ qua reload. Trình duyệt vẫn có thể mất bản cục bộ nếu người dùng xóa site data. Chờ **Đã lên kho** hoặc xuất ZIP trước khi xóa dữ liệu trình duyệt. Upload lớn không được bảo đảm hoàn tất khi tab đã đóng; mở lại để tiếp tục hàng chờ.
 
-## Triển khai
+**30 video/nhãn là mục tiêu thu mẫu**, không phải giới hạn lưu hoặc ghi đè vòng. Gói ZIP tối đa 3,5 MB, request tối đa 4 MB để phù hợp serverless. Không suy ra 180.000 clip chắc chắn vừa 100 GB; phải đo kích thước thực tế.
 
-### Graph và danh mục từ
+## Giao thức bền vững
 
-`GET /api/archive?action=workspace` trả các phiên bản graph hiện hành. `POST` nhận `{id, parents, data}` gồm graph và từ tự thêm; dùng cùng mã kho/cookie HttpOnly, kiểm tra origin, giới hạn 1,5 MB và xác minh toàn bộ mã từ/thành viên chuỗi/toạ độ. Không gửi token Hugging Face xuống trình duyệt.
+Mẫu được ghi cục bộ trước khi gửi. Server xác thực video/landmark, lưu vào kho rồi **tải lại, so kích thước và SHA-256** trước khi trả `verified: true`. Client chỉ ghi Đã lên kho khi ID và cờ xác minh đúng. Lời gọi upload trả thành công đơn thuần chưa đủ.
 
-Mỗi lần ghi dùng đường dẫn bất biến `workspace/revisions/<uuid>.json`. Server so sánh phiên bản cha trước khi ghi, đọc lại để xác nhận, rồi dọn các bản đã được thay thế. Nếu hai request độc lập cùng vượt qua bước so sánh, cả hai file vẫn được giữ và lần đọc sau hiển thị xung đột. Đây là đồng bộ nhất quán sau một khoảng trễ, không phải giao dịch khóa toàn bộ bucket. Không dùng thời gian trên máy người dùng để quyết định bản thắng. Các tab cùng trình duyệt dùng Web Locks để không gửi đồng thời; retry dùng lại ID để tránh tạo bản trùng. Dọn phiên bản thất bại không làm mất bản đã xác nhận.
+Mẫu mới dùng `clips/<label>/<id>~<content-digest>.zip`. Nhãn quyết định kho theo quy tắc ổn định; giữ nguyên thứ tự cấu hình. Mọi lần đọc tìm cả bốn kho và đường dẫn cũ `clips/<label>/<id>.zip`; không xóa hoặc di chuyển video cũ. Nội dung khác cùng ID bị từ chối thay vì ghi đè. Writer đồng thời tạo nội dung khác giữ cả hai file và báo xung đột, không chọn ngầm. Retry giống hệt kiểm tra nội dung trước xác nhận.
 
-Trạng thái cục bộ lưu dữ liệu và hàng chờ trong một khóa; các khóa graph/từ cũ chỉ là bản tương thích. Việc tải từ kho không chạy khi có thay đổi cục bộ xung đột. Kho graph không chứa video, không thay đổi dataset hay tự tải model xuống máy mới. Các phiên bản đã được thay thế có thể bị dọn, nên đây không phải lịch sử sao lưu dài hạn. Dung lượng thường chỉ còn một bản; nhánh xung đột được giữ đến khi người dùng chọn.
+DELETE phải ghi và đọc lại tombstone trong kho điều phối trước khi xóa các bản video. Tombstone không có TTL, chặn tab cũ upload lại. Retry DELETE tiếp tục thao tác bị ngắt. Sửa nhãn trên máy và bản đã lưu ở kho là hai thao tác riêng; chưa tự đồng bộ sửa nhãn cloud.
 
-Hàm `/api/archive` kiểm tra mã kho trước khi truy cập Hugging Face. Ba biến môi trường production là `NOI_HF_BUCKET`, `NOI_HF_ACCESS_TOKEN` và `NOI_CLOUD_KEY_SHA256`. Token chỉ dùng phía server. Mã kho có thể được thay bằng cách tạo mã mới và cập nhật SHA-256. API lưu `clips/<labelId>/<sampleId>.zip`. Giữ mã từ khi đổi tên hiển thị. Bộ sao lưu dùng ID mẫu để bỏ qua upload trùng. Mốc hoàn tất được lưu theo nhãn để đọc tiến độ toàn bộ kho mà không cần liệt kê từng video.
+## Graph và trạng thái theo thiết bị
 
-Bản này dùng mã truy cập chung cho người quản lý kho. Nếu mở thu mẫu cho nhiều cộng tác viên độc lập, cần thêm tài khoản và phân quyền từng người trước khi chia sẻ quyền ghi. Kiểm tra thực tế bằng mẫu ảnh công khai gồm upload, liệt kê, tải lại và xóa một gói; không có phép thử tải với 180.000 clip.
+Graph, vị trí block và từ riêng dùng workspace trong kho đầu tiên. Bản mới có nguồn bất biến tại `workspace/history/<id>.json`, được đọc lại trước xác nhận. Hệ thống có thể dọn bản sao thuộc chỉ mục đang hoạt động; nguồn history không có TTL hoặc dọn tự động. Hai máy sửa khác nhau vẫn cần chọn bản. Lịch sử bắt đầu từ bản nâng cấp này, không khôi phục các bản cũ đã bị dọn.
+
+Model và lựa chọn kiểu ký hiệu vẫn được lưu trên thiết bị; xuất ZIP model để sao lưu/chuyển máy. Bốn kho không tự biến trọng số cục bộ thành model dùng chung.
+
+## Cấu hình
+
+`NOI_HF_BUCKET` giữ kho cũ. `NOI_HF_BUCKETS` là bốn tên kho theo thứ tự, phân cách dấu phẩy. `NOI_HF_ACCESS_TOKEN` và `NOI_CLOUD_KEY_SHA256` chỉ dùng ở server. Không đưa token vào frontend/Git/log. Cookie HTTPS HttpOnly giữ phiên 30 ngày; hết phiên không xóa dữ liệu. Mã kho chỉ dành cho người quản lý được phép đọc/ghi/xóa.
+
+`GET /api/archive?action=storage` có xác thực kiểm tra quyền đọc từng kho. Unit test bao gồm mất/truncated write, xung đột ID, dữ liệu cũ, bốn kho và tombstone. `npm run test:sync` kiểm tra hàng chờ/reload/offline, graph hai thiết bị và response sai nhãn. Kiểm tra live dùng fixture riêng, không train/đánh giá bằng video người dùng.

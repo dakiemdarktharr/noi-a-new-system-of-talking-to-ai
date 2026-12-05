@@ -4,27 +4,19 @@ import {
   randomBytes,
   timingSafeEqual,
 } from "node:crypto";
-import {
-  deleteFiles,
-  downloadFile,
-  listFiles,
-  uploadFiles,
-} from "@huggingface/hub";
 import type { Sample } from "../src/types.js";
-import { packDataset } from "../src/lib/dataset.js";
+import { packDataset, readDataset } from "../src/lib/dataset.js";
 import { validateImport } from "../src/lib/storage.js";
-import { isCustomWordId, VIDEO_GOAL } from "../src/lib/words.js";
+import { VIDEO_GOAL } from "../src/lib/words.js";
 import { workspaceRequest } from "../server/workspace.js";
 
-const CLIP_LIMIT = 480_000;
-const REQUEST_LIMIT = 4_000_000;
+import { ArchiveStorage, ArchiveConflictError, archiveBuckets, validArchiveId, validArchiveLabel, sampleDigest, CLIP_LIMIT, REQUEST_LIMIT } from "../server/archive-storage.js";
 const noCache = {
   "Cache-Control": "private, no-store",
   "X-Content-Type-Options": "nosniff",
 };
 const json = (data: unknown, status = 200) =>
   Response.json(data, { status, headers: noCache });
-const validId = (id: string) => /^[a-zA-Z0-9_-]{1,100}$/.test(id);
 const SESSION_COOKIE = "__Secure-noi_archive";
 const SESSION_TTL = 30 * 24 * 60 * 60;
 
@@ -100,8 +92,10 @@ export default {
   async fetch(request: Request) {
     const hash = process.env.NOI_CLOUD_KEY_SHA256;
     const accessToken = process.env.NOI_HF_ACCESS_TOKEN;
-    const name = process.env.NOI_HF_BUCKET;
-    if (!hash || !/^[a-f0-9]{64}$/.test(hash) || !accessToken || !name)
+    let names: string[];
+    try { names = archiveBuckets(process.env.NOI_HF_BUCKETS, process.env.NOI_HF_BUCKET); }
+    catch { return json({ error: "Kho mẫu chưa được cấu hình đúng." }, 503); }
+    if (!hash || !/^[a-f0-9]{64}$/.test(hash) || !accessToken)
       return json({ error: "Kho mẫu chưa được kết nối." }, 503);
     const url = new URL(request.url);
     const action = url.searchParams.get("action");
@@ -129,172 +123,84 @@ export default {
         401,
       );
 
-    if (action === "workspace") return workspaceRequest(request, name, accessToken);
-    if (action === "inventory" && request.method === "GET") {
-      const labels: string[] = [];
-      try {
-        for await (const item of listFiles({ repo: { type: "bucket", name }, accessToken, path: "clips", recursive: false })) {
-          const label = item.path.replace(/\/$/, "").split("/").at(-1) ?? "";
-          if (item.type === "directory" && (label === "NO_SIGN" || /^NOI\d{4}$/.test(label) || isCustomWordId(label))) labels.push(label);
-        }
-      } catch (error) {
-        if (!missing(error)) return json({ error: "Không đọc được danh mục kho." }, 502);
-      }
-      return json({ labels });
-    }
-
+    if (action === "workspace") return workspaceRequest(request, names[0], accessToken);
+    const storage = new ArchiveStorage(names, accessToken);
     const label = url.searchParams.get("label") ?? "";
     const id = url.searchParams.get("id");
-    if (
-      !(
-        label === "NO_SIGN" ||
-        /^NOI\d{4}$/.test(label) ||
-        isCustomWordId(label)
-      ) ||
-      (id !== null && !validId(id))
-    )
-      return json({ error: "Nhãn hoặc mã mẫu không hợp lệ." }, 400);
-
-    const repo = { type: "bucket" as const, name };
-    const folder = `clips/${label}`;
-    const path = `${folder}/${id}.zip`;
-    const tombstone = `deleted/${label}/${id}.json`;
-    const completion = `completed/${label}.json`;
-    const credentials = { repo, accessToken };
-    async function wasDeleted() {
-      try { return !!(await downloadFile({ ...credentials, path: tombstone })); }
-      catch (error) { if (missing(error)) return false; throw error; }
-    }
-    async function entries() {
-      const rows: { id: string; bytes: number }[] = [];
-      try {
-        for await (const item of listFiles({ ...credentials, path: folder })) {
-          const filename = item.path.split("/").at(-1) ?? "";
-          if (
-            item.type === "file" &&
-            filename.endsWith(".zip") &&
-            validId(filename.slice(0, -4))
-          ) {
-            rows.push({ id: filename.slice(0, -4), bytes: item.size });
-          }
-        }
-      } catch (e) {
-        if (!missing(e)) throw e;
-      }
-      return rows;
-    }
-    async function completedLabels() {
-      const labels: string[] = [];
-      try {
-        for await (const item of listFiles({
-          ...credentials,
-          path: "completed",
-        })) {
-          if (item.type === "file" && item.path.endsWith(".json")) {
-            labels.push(item.path.slice("completed/".length, -5));
-          }
-        }
-      } catch (e) {
-        if (!missing(e)) throw e;
-      }
-      return labels;
-    }
-
     try {
+      if (action === "storage" && request.method === "GET") return json(await storage.status());
+      if (action === "inventory" && request.method === "GET") return json({ labels: await storage.inventory() });
+      if (!validArchiveLabel(label) || (id !== null && !validArchiveId(id)))
+        return json({ error: "Nhãn hoặc mã mẫu không hợp lệ." }, 400);
       if (request.method === "GET") {
         if (!id) {
-          const [samples, completed] = await Promise.all([
-            entries(),
-            completedLabels(),
-          ]);
-          return json({ samples, completed, goal: VIDEO_GOAL });
+          const [samples, completed] = await Promise.all([storage.entries(label), storage.completions()]);
+          return json({ samples, completed, goal: VIDEO_GOAL, storage: { bucketCount: names.length, retention: "until-explicit-delete", sharedQuota: true } });
         }
-        const archive = await downloadFile({ ...credentials, path });
+        const archive = await storage.clip(label, id);
         if (!archive) return json({ error: "Không tìm thấy mẫu." }, 404);
-        return new Response(archive, {
-          headers: { ...noCache, "Content-Type": "application/zip" },
-        });
+        return new Response(archive, { headers: { ...noCache, "Content-Type": "application/zip" } });
       }
       if (request.method === "DELETE" && id) {
-        const rows = await entries();
-        if (!rows.some((row) => row.id === id))
-          return json({ error: "Không tìm thấy mẫu." }, 404);
-        // Deletion wins over queued retries from an older/offline browser tab.
-        await uploadFiles({ ...credentials, files: [{ path: tombstone,
-          content: new Blob([JSON.stringify({ deletedAt: new Date().toISOString() })], { type: "application/json" }) }] });
-        const paths = rows.length === VIDEO_GOAL ? [path, completion] : [path];
-        await deleteFiles({ ...credentials, paths });
+        const rows = await storage.entries(label);
+        if (!rows.some(row => row.id === id) && !(await storage.deleted(label, id))) return json({ error: "Không tìm thấy mẫu." }, 404);
+        await storage.remove(label, id);
+        const remaining = (await storage.entries(label)).length;
+        if (remaining >= VIDEO_GOAL) await storage.markComplete(label, remaining);
         return json({ id });
       }
-      if (request.method !== "POST" || !id)
-        return json({ error: "Thao tác không hợp lệ." }, 405);
-
-      const length = Number(request.headers.get("content-length") ?? 0);
-      if (length > REQUEST_LIMIT)
+      if (request.method !== "POST" || !id) return json({ error: "Thao tác không hợp lệ." }, 405);
+      if (Number(request.headers.get("content-length") ?? 0) > REQUEST_LIMIT)
         return json({ error: "Mẫu quá lớn. Quay clip ngắn hơn." }, 413);
       const bytes = await request.arrayBuffer();
-      if (bytes.byteLength > REQUEST_LIMIT)
-        return json({ error: "Mẫu quá lớn." }, 413);
+      if (bytes.byteLength > REQUEST_LIMIT) return json({ error: "Mẫu quá lớn." }, 413);
       let sample: Sample;
       try {
-        const form = await new Response(bytes, {
-          headers: {
-            "Content-Type": request.headers.get("content-type") ?? "",
-          },
-        }).formData();
-        const record = form.get("sample");
-        const video = form.get("video");
-        if (
-          typeof record !== "string" ||
-          !(video instanceof File) ||
-          !video.size ||
-          !(await validVideo(video))
-        )
-          throw new Error();
+        const form = await new Response(bytes, { headers: { "Content-Type": request.headers.get("content-type") ?? "" } }).formData();
+        const record = form.get("sample"), video = form.get("video");
+        if (typeof record !== "string" || !(video instanceof File) || !video.size || !(await validVideo(video))) throw new Error();
         const raw = JSON.parse(record);
         if (raw?.id !== id || raw.labelId !== label) throw new Error();
-        [sample] = validateImport(
-          { schema: 1, samples: [raw] },
-          new Set([label]),
-        );
+        [sample] = validateImport({ schema: 1, samples: [raw] }, new Set([label]));
         sample.videoBlob = video;
-      } catch {
-        return json({ error: "Video hoặc dữ liệu tay không hợp lệ." }, 400);
+      } catch { return json({ error: "Video hoặc dữ liệu tay không hợp lệ." }, 400); }
+      if (await storage.deleted(label, id)) return json({ error: "Mẫu này đã bị xóa khỏi kho. Quay mẫu mới để tiếp tục." }, 410);
+      const contentDigest = await sampleDigest(sample);
+      let existing = await storage.clip(label, id);
+      if (existing) {
+        let decoded: Sample[];
+        try { decoded = await readDataset(new File([existing], "clip.zip"), new Set([label])); }
+        catch (error) {
+          // Retry an interrupted write only at the exact content-addressed key
+          // requested by this clip. Never repair/replace a legacy or valid clip.
+          if (!(await storage.canRepair(label, id, contentDigest))) throw error;
+          existing = null; decoded = [];
+        }
+        if (existing && (decoded.length !== 1 || decoded[0].id !== id || decoded[0].labelId !== label || await sampleDigest(decoded[0]) !== contentDigest))
+          return json({ error: "Mã mẫu đã có nội dung khác trên kho. Bản cũ được giữ nguyên." }, 409);
       }
-
+      if (existing) {
+        const rows = await storage.entries(label);
+        if (rows.length >= VIDEO_GOAL) await storage.markComplete(label, rows.length);
+        return json({ id, exists: true, verified: true, bytes: existing.size, complete: rows.length >= VIDEO_GOAL });
+      }
       const archive = await packDataset([sample], true);
-      if (archive.size > CLIP_LIMIT)
-        return json(
-          { error: "Gói mẫu vượt 480 KB. Quay clip 2 giây để lưu kho." },
-          413,
-        );
-      if (await wasDeleted()) return json({ error: "Mẫu này đã bị xóa khỏi kho. Quay mẫu mới để tiếp tục." }, 410);
-      const rows = await entries();
-      if (rows.some((row) => row.id === id))
-        return json({ id, exists: true, complete: rows.length >= VIDEO_GOAL });
-      if (rows.length >= VIDEO_GOAL)
-        return json({ error: "Nhãn đã đủ 30 video trong kho." }, 409);
-      const files = [{ path, content: archive }];
-      if (rows.length === VIDEO_GOAL - 1)
-        files.push({
-          path: completion,
-          content: new Blob(
-            [JSON.stringify({ labelId: label, videos: VIDEO_GOAL })],
-            { type: "application/json" },
-          ),
-        });
-      await uploadFiles({ ...credentials, files });
-      if (await wasDeleted()) {
-        await deleteFiles({ ...credentials, paths: files.map(file => file.path) });
+      if (archive.size > CLIP_LIMIT) return json({ error: "Gói mẫu vượt 3,5 MB. Quay clip ngắn hơn; bản trên máy vẫn được giữ." }, 413);
+      const receipt = await storage.upload(label, id, archive, contentDigest);
+      if (await storage.deleted(label, id)) {
+        await storage.remove(label, id);
         return json({ error: "Mẫu đã bị xóa trong lúc gửi." }, 410);
       }
-      return json(
-        { id, bytes: archive.size, complete: rows.length + 1 >= VIDEO_GOAL },
-        201,
-      );
+      // A second concurrent writer cannot overwrite this immutable file. Detect
+      // conflicting logical IDs before acknowledging either content as saved.
+      await storage.clip(label, id);
+      const count = (await storage.entries(label)).length;
+      if (count >= VIDEO_GOAL) await storage.markComplete(label, count);
+      return json({ id, verified: true, bytes: archive.size, complete: count >= VIDEO_GOAL, ...receipt }, 201);
     } catch (error) {
+      if (error instanceof ArchiveConflictError) return json({ error: error.message }, 409);
       if (missing(error)) return json({ error: "Không tìm thấy mẫu." }, 404);
-      return json({ error: "Kho mẫu tạm thời không phản hồi." }, 502);
+      return json({ error: "Kho chưa xác nhận dữ liệu. Mẫu trên máy vẫn được giữ để thử lại." }, 502);
     }
   },
 };

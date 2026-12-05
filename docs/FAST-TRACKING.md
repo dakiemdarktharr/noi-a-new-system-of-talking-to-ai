@@ -1,3 +1,5 @@
+> Cập nhật 05/12/2026: Full là mặc định để thu mẫu; Lite vẫn là tùy chọn tốc độ. Bài dưới ghi lại quyết định và phép đo trước đây. Xem [lựa chọn hiện tại](MODEL-SELECTION-2026-12-05.md).
+
 # Fast hand tracking — 2026-11-06
 
 Nối now defaults to **MediaPipe Hands Lite**, using Google's separate Lite palm-detector and Lite hand-landmark weights. This is a different, smaller weight variant within the MediaPipe family, **not an unrelated architecture**. It retains up to two hands, 21 image landmarks and 21 world landmarks per hand, handedness, and the existing geometric orientation calculation. Full remains available through `camera.start('full')`; no-argument `camera.start()` selects Lite.

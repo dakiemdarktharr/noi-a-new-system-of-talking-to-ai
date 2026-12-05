@@ -31,6 +31,7 @@ export interface HandFeature {
 export interface Frame {
   t: number;
   hands: HandFeature[];
+  recoveryRotation?: 90 | 180 | 270;
 }
 export interface Sample {
   id: string;
@@ -45,6 +46,7 @@ export interface Sample {
   videoMime?: string;
   aspect?: number;
   trackingVariant?: "lite" | "full";
+  trackingPolicy?: "mediapipe-rotation-recovery-v1";
   gestureKind?: "static" | "dynamic";
   backupStatus?: "pending" | "saved" | "blocked";
   backupError?: string;

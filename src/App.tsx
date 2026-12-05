@@ -156,7 +156,7 @@ export default function App() {
   const [showCloud, setShowCloud] = useState(false);
   const [onlyComplete, setOnlyComplete] = useState(false);
   const [trackingVariant, setTrackingVariant] =
-    useState<TrackingVariant>("lite");
+    useState<TrackingVariant>("full");
   const entries = useMemo(
     () => [...builtinEntries, ...customEntries],
     [customEntries],
@@ -290,6 +290,7 @@ export default function App() {
   };
   useEffect(() => {
     alive.current = true;
+    void navigator.storage?.persist?.().catch(() => false);
     listSamples()
       .then((stored) => {
         setSamples((current) => [
@@ -313,7 +314,7 @@ export default function App() {
     };
   }, [abortRecording, notify]);
   const unprotected = samples.some(
-    (s) => unsavedClips.includes(s.id) && s.backupStatus !== "saved",
+    (s) => (s.videoBlob?.size || unsavedClips.includes(s.id)) && s.backupStatus !== "saved",
   );
   useEffect(() => {
     if (!savingClip && !recording && !unprotected) return;
@@ -430,6 +431,7 @@ export default function App() {
         videoMime: blob.type,
         aspect: rec.aspect,
         trackingVariant: rec.trackingVariant,
+        trackingPolicy: "mediapipe-rotation-recovery-v1",
         gestureKind: rec.gestureKind,
         backupStatus: "pending",
       };
@@ -988,8 +990,8 @@ export default function App() {
                     setTrackingVariant(e.target.value as TrackingVariant)
                   }
                 >
-                  <option value="lite">Lite</option>
-                  <option value="full">Full</option>
+                  <option value="lite">Lite · ưu tiên tốc độ</option>
+                  <option value="full">Full · ưu tiên dán nhãn</option>
                 </select>
                 <span>
                   {Math.round(camera.metrics.fps)}/
@@ -997,6 +999,7 @@ export default function App() {
                 </span>
                 <span>{Math.round(camera.metrics.ms)} ms/frame</span>
                 <span>{camera.metrics.delegate || "—"}</span>
+                <span>{camera.metrics.recoveries} frame khôi phục xoay</span>
                 {view === "recognize" && <span aria-label="Trạng thái nhận diện">{recognitionReason}</span>}
                 <button onClick={() => setLab(true)} className="text-button">
                   Kiểm tra rotation

@@ -46,6 +46,7 @@ describe("workspace sync", () => {
     expect((await post(b)).status).toBe(409);
     expect((await post(b, [a])).status).toBe(201);
     expect(mock.files.has(`workspace/revisions/${a}.json`)).toBe(false);
+    expect(mock.files.has(`workspace/history/${a}.json`)).toBe(true);
     // Simulate an independent serverless writer that passed the same base check.
     const row = { id: c, parents: [a], updatedAt: new Date().toISOString(), data: { ...data, graph: { ...data.graph, chains: [] } } };
     const path = `workspace/revisions/${c}.json`; mock.paths.add(path); mock.files.set(path, new Blob([JSON.stringify(row)]));

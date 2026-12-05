@@ -1,5 +1,7 @@
 # Nối: lựa chọn mô hình, dữ liệu và hướng phát triển
 
+> Đây là tài liệu nền theo snapshot 05/11/2026. Chức năng lưu trữ/tracking đã thay đổi; xem [README hiện tại](https://github.com/dakiemdarktharr/noi-a-new-system-of-talking-to-ai#readme) và [lựa chọn model ngày 05/12/2026](https://github.com/dakiemdarktharr/noi-a-new-system-of-talking-to-ai/blob/main/docs/MODEL-SELECTION-2026-12-05.md).
+
 Ngày rà soát: **05/11/2026**. Bản web hiện tại phục vụ thu mẫu và thử nhận diện ký hiệu cá nhân. Báo cáo tách kết quả nghiên cứu, quyết định thiết kế và những điều đã kiểm tra bằng phần mềm. Chưa có thử nghiệm với người dùng Nối để kết luận độ chính xác, tốc độ giao tiếp hoặc mức mỏi tay.
 
 ## 1. Quyết định chính

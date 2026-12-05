@@ -59,7 +59,7 @@ export async function uploadArchiveSample({
     form,
   );
   const acknowledgement = await response.json();
-  if (acknowledgement?.id !== sample.id)
+  if (acknowledgement?.id !== sample.id || acknowledgement?.verified !== true)
     throw new ArchiveError("Kho chưa xác nhận đúng mẫu. Sẽ thử gửi lại.", 502);
-  return acknowledgement as { id: string; complete?: boolean };
+  return acknowledgement as { id: string; verified: true; complete?: boolean; bucket?: number; sha256?: string };
 }

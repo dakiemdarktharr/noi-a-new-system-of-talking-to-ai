@@ -30,7 +30,11 @@ Danh mục **6.000 mục nghĩa** dùng để chọn nhãn giao tiếp và promp
 
 ## Dữ liệu và quyền riêng tư
 
-Video không có âm thanh. Mẫu và model nằm trong bộ nhớ trình duyệt của địa chỉ hiện tại. Khi kết nối kho, Nối tự sao lưu video mới và điểm tay tới bucket Hugging Face riêng tư. Mã kho cấp quyền quản lý dữ liệu trong bucket. Token Hugging Face chỉ dùng ở máy chủ. Dùng Xuất ZIP hoặc xác nhận **Đã lên kho** trước khi xóa dữ liệu trình duyệt.
+Production dùng **4 kho video riêng tư**, đọc được mẫu trong kho cũ. Các kho dùng chung hạn mức private storage của tài khoản (Free hiện 100 GB), không thành 400 GB. Video không có TTL, không tự xóa khi đóng web, ngắt kết nối hoặc deploy. Mốc 30 video/nhãn là mục tiêu, không phải giới hạn lưu. Server đọc lại và kiểm tra nội dung trước khi xác nhận; trùng mã nhưng khác video không ghi đè bản cũ.
+
+**Full** là tracker mặc định để thu mẫu; **Thông số → Lite** ưu tiên tốc độ. Khi mất tay, app thử detector trên ảnh xoay rồi đổi kết quả về camera gốc. Clip giữ thông tin tracker; ngón bị che vẫn cần kiểm tra bằng video. [Nghiên cứu model và phép đo ngày 05/12/2026](docs/MODEL-SELECTION-2026-12-05.md).
+
+Video không có âm thanh. Mẫu và model nằm trong bộ nhớ trình duyệt của địa chỉ hiện tại. Khi kết nối kho, Nối tự sao lưu video mới và điểm tay tới các bucket Hugging Face riêng tư. Mã kho cấp quyền quản lý dữ liệu trong bucket. Token Hugging Face chỉ dùng ở máy chủ. Dùng Xuất ZIP hoặc xác nhận **Đã lên kho** trước khi xóa dữ liệu trình duyệt.
 
 [Thiết kế kho video miễn phí](docs/CLOUD-ARCHIVE.md) · [Theo dõi tay nhanh](docs/FAST-TRACKING.md)
 

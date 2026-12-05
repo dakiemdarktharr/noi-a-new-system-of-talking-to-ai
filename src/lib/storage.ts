@@ -213,6 +213,8 @@ export function validateImport(
         new Set(frame.hands.map((h) => h.side)).size !== frame.hands.length
       )
         throw new Error("Landmark hoặc mốc thời gian không hợp lệ.");
+      if (frame.recoveryRotation !== undefined && ![90, 180, 270].includes(frame.recoveryRotation))
+        throw new Error("Thông tin khôi phục xoay không hợp lệ.");
       previous = frame.t;
     }
     if (!quality(s.frames).valid || s.frames.at(-1)!.t > 10000)
@@ -228,7 +230,9 @@ export function validateImport(
       sessionId: s.sessionId,
       schema: 1,
       durationMs: s.frames.at(-1)!.t - s.frames[0].t,
-      frames: s.frames.map((f: Frame) => ({ t: f.t, hands: f.hands })),
+      frames: s.frames.map((f: Frame) => ({ t: f.t, hands: f.hands,
+        ...(f.recoveryRotation ? { recoveryRotation: f.recoveryRotation } : {}) })),
+      ...(s.trackingPolicy === "mediapipe-rotation-recovery-v1" ? { trackingPolicy: s.trackingPolicy } : {}),
       ...(s.gestureKind ? { gestureKind: s.gestureKind } : {}),
       ...(s.trackingVariant === "lite" || s.trackingVariant === "full"
         ? { trackingVariant: s.trackingVariant }

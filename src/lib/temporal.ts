@@ -478,6 +478,11 @@ export class TemporalClassifier {
     const prepared = metadata.motionProfiles ? trimMotion(frames) : frames;
     const sequence = encodeClip(prepared),
       descriptor = describeClip(sequence);
+    const distances = metadata.supports.map(support => featureDistance(descriptor, support.center));
+    // This is the same support rejection used after classification. If no
+    // class can pass it, skip a GPU upload/readback without changing acceptance.
+    if (distances.every((distance, i) => distance > metadata.supports[i].radius))
+      return { accepted: false, reason: "Khác dữ liệu đã học.", matches: [] };
     const input = tf.tensor3d([sequence]);
     let output: tf.Tensor | null = null;
     try {
@@ -487,10 +492,7 @@ export class TemporalClassifier {
         .map((label, i) => ({
           ...label,
           index: i,
-          distance: featureDistance(
-            descriptor,
-            metadata.supports[i].center,
-          ),
+          distance: distances[i],
           score: Math.round(scores[i] * 100),
         }))
         .sort((a, b) => b.score - a.score);

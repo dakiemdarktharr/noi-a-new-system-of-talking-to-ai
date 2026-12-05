@@ -33,6 +33,7 @@ export function CloudArchive({
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState("");
   const [code, setCode] = useState("");
+  const [bucketCount, setBucketCount] = useState(0);
   const currentLabel = useRef(entry.id), refreshVersion = useRef(0);
   currentLabel.current = entry.id;
   const local = samples.filter(
@@ -48,9 +49,11 @@ export function CloudArchive({
     ).json()) as {
       samples: RemoteSample[];
       completed?: string[];
+      storage?: { bucketCount: number };
     };
     if (currentLabel.current === entry.id && refreshVersion.current === version) {
       setRemote(result.samples);
+      if (result.storage) setBucketCount(result.storage.bucketCount);
       if (result.completed) onCompleted(result.completed);
     }
     return result.samples;
@@ -101,10 +104,8 @@ export function CloudArchive({
   }
 
   async function backup() {
-    const rows = await refresh();
-    for (const sample of local.filter(s => rows.some(r => r.id === s.id)))
-      await connection.markSaved(sample, rows.length >= VIDEO_GOAL);
-    await connection.queue(entry.id, new Set(rows.map(r => r.id)), Math.max(0, VIDEO_GOAL - rows.length));
+    await refresh();
+    await connection.queue(entry.id);
     notify("Đã cập nhật hàng chờ sao lưu.");
   }
 
@@ -153,6 +154,15 @@ export function CloudArchive({
     <section className="cloud-panel" aria-label="Kho video riêng tư">
       <h2>Kho video</h2>
       <span>{entry.label}</span>
+      <p className="storage-policy">
+        {bucketCount ? `${bucketCount} kho riêng tư. ` : "Kho riêng tư. "}
+        Video đã xác nhận được giữ khi đóng web; chỉ xóa bằng nút xóa khỏi kho.
+        {" "}Các kho dùng chung hạn mức tài khoản. Mốc {VIDEO_GOAL} video là mục tiêu thu mẫu.
+      </p>
+      <p role="status">
+        {local.filter(sample => sample.backupStatus === "saved").length} video đã lên kho
+        {" · "}{local.filter(sample => sample.backupStatus !== "saved").length} video chưa được xác nhận.
+      </p>
       {remote && (
         <strong>
           {remote.length}/{VIDEO_GOAL}
@@ -198,8 +208,7 @@ export function CloudArchive({
             disabled={
               busy ||
               !!connection.uploadingId ||
-              remote.length >= VIDEO_GOAL ||
-              !local.some((s) => !remote.some((r) => r.id === s.id))
+              !local.some((s) => s.backupStatus !== "saved")
             }
             onClick={() => void run(backup)}
           >
